@@ -1,48 +1,62 @@
-name: Auto-Build EXE
-
+name: Test and release Windows
 on:
   push:
-    branches: [ "main" ]
-    paths:
-      - '**.py'
-      - 'version.txt'
+    branches: [main, release-2.0]
+    paths: ['**.py', 'version.txt', '.github/workflows/python-publish.yml', 'requirements.txt']
   workflow_dispatch:
-
 permissions:
-  contents: write
-
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: windows-latest
-
     steps:
-    - name: Checkout Code
-      uses: actions/checkout@v4
-
-    - name: Set up Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.11' 
-
-    - name: Install Dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install pyinstaller
-
-    - name: Build EXE
-      run: |
-        pyinstaller --onefile --noconsole --icon=icon.ico AFK_Manager.py
-
-    - name: Move EXE to Root
-      # This effectively deletes the old file and moves the new one safely
-      run: |
-        Remove-Item -Path AFK_Manager.exe -ErrorAction SilentlyContinue
-        Move-Item -Path dist\AFK_Manager.exe -Destination AFK_Manager.exe
-
-    - name: Commit and Push EXE
-      run: |
-        git config --global user.name "GitHub Actions Builder"
-        git config --global user.email "actions@github.com"
-        git add AFK_Manager.exe
-        git commit -m "Auto-update EXE binary [skip ci]"
-        git push
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m unittest -v
+      - run: pyinstaller --onefile --noconsole --icon=icon.ico AFK_Manager.py
+      - name: Smoke test packaged app
+        run: |
+          $p = Start-Process dist/AFK_Manager.exe -ArgumentList '--self-test' -PassThru
+          if (!$p.WaitForExit(45000) -or $p.ExitCode -ne 0) { throw 'EXE smoke test failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AFK_Manager
+          path: dist/AFK_Manager.exe
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: AFK_Manager
+      - name: Publish verified binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content version.txt -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Invalid version' }
+          $tag = "v$version"
+          git fetch --tags
+          if (git tag -l $tag) { throw 'Version already tagged' }
+          $hash = (Get-FileHash AFK_Manager.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  AFK_Manager.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AFK_Manager.exe SHA256SUMS.txt
+          git commit -m "Package Windows $tag [skip ci]"
+          if ($LASTEXITCODE) { exit 1 }
+          git push origin HEAD:main
+          if ($LASTEXITCODE) { exit 1 }
+          gh release create $tag AFK_Manager.exe SHA256SUMS.txt --target "$(git rev-parse HEAD)" --title "RBx9 AFK Manager $version" --notes-file RELEASE.md
