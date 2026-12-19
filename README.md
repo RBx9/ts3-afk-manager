@@ -23,4 +23,4 @@ Use Python 3.11 from the repository root.
     python AFK_Manager.py --self-test
     pyinstaller --onefile --noconsole --icon=icon.ico AFK_Manager.py
 
-The release workflow tests the packaged executable before publishing it and a SHA-256 checksum. Update version.txt and CURRENT_VERSION together for a new release.
+The release workflow tests the packaged executable before publishing it and a SHA-256 checksum. Update VERSION and CURRENT_VERSION together for a new release. The publisher updates version.txt alongside the EXE for 1.9 users.

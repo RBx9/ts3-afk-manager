@@ -2,7 +2,7 @@ name: Test and release Windows
 on:
   push:
     branches: [main, release-2.0]
-    paths: ['**.py', 'version.txt', '.github/workflows/python-publish.yml', 'requirements.txt']
+    paths: ['**.py', 'VERSION', '.github/workflows/python-publish.yml', 'requirements.txt']
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content version.txt -Raw).Trim()
+          $version = (Get-Content VERSION -Raw).Trim()
           if ($version -notmatch '^\d+\.\d+(\.\d+)?$') { throw 'Invalid version' }
           $tag = "v$version"
           git fetch --tags
@@ -54,7 +54,8 @@ jobs:
           "$hash  AFK_Manager.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add AFK_Manager.exe SHA256SUMS.txt
+          Copy-Item VERSION version.txt -Force
+          git add AFK_Manager.exe SHA256SUMS.txt version.txt
           git commit -m "Package Windows $tag [skip ci]"
           if ($LASTEXITCODE) { exit 1 }
           git push origin HEAD:main
