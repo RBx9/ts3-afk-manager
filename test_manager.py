@@ -28,6 +28,12 @@ class TestManager(unittest.TestCase):
         self.q.send.assert_not_called()
         self.emit.assert_called_with("rows", [("Guest", 3, 900, "Would move")])
 
+    def test_preview_interrupts_live_batch(self):
+        rules = m.Rules.read(settings.DEFAULT | {"preview": False})
+        self.policy.scan([self.client], rules, self.q, self.emit, self.stop,
+                         lambda: m.Rules.read(settings.DEFAULT))
+        self.q.send.assert_not_called()
+
     def test_skip(self):
         self.scan(ignored="3,4")
         self.scan(exempt="5")

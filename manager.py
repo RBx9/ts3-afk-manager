@@ -96,12 +96,14 @@ class Policy:
         self.warned = set()
         self.retry = {}
 
-    def scan(self, clients, rules, query, emit, stop):
+    def scan(self, clients, rules, query, emit, stop, current=None):
         rows = []
         seen = set()
         now = time.monotonic()
         for c in clients:
-            if stop.is_set() or c.get("client_type") != "0":
+            if stop.is_set() or (current and current() != rules):
+                return
+            if c.get("client_type") != "0":
                 continue
             try:
                 clid, cid = int(c["clid"]), int(c["cid"])
@@ -127,7 +129,7 @@ class Policy:
                 self.moved.pop(key, None)
             elif cid == rules.target:
                 state = "AFK"
-                if key in self.moved and idle < min(10, rules.limit):
+                if key in self.moved and self.moved[key] not in rules.ignored and idle < 10:
                     action, dest = "Return", self.moved[key]
             elif idle >= rules.limit:
                 action, dest = "Move", rules.target
@@ -202,7 +204,7 @@ def run(cfg, get_rules, emit, stop):
                     clients = q.send("clientlist -times -groups -uid")
                     delay = 3
                     emit("status", "Preview" if rules.preview else "Online")
-                    policy.scan(clients, rules, q, emit, stop)
+                    policy.scan(clients, rules, q, emit, stop, get_rules)
                     stop.wait(5)
             except (OSError, ConnectionError) as e:
                 if stop.is_set():
